@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DocScan to Excel</title>
+<style>
+:root{--bg:#f5f6f4;--card:#fff;--ink:#17211c;--mut:#5d6b64;--line:#dde3df;--acc:#0f6b4f;--accink:#fff;--warn:#fff1cc;--warnink:#6b4a00;--bad:#b3261e;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#111614;--card:#19211d;--ink:#e8efeb;--mut:#9badA4;--line:#2b3731;--acc:#4fc39a;--accink:#06251a;--warn:#463806;--warnink:#ffe59a;--bad:#ff8a80}}
+:root[data-theme=dark]{--bg:#111614;--card:#19211d;--ink:#e8efeb;--mut:#9bada4;--line:#2b3731;--acc:#4fc39a;--accink:#06251a;--warn:#463806;--warnink:#ffe59a;--bad:#ff8a80}
+:root[data-theme=light]{--bg:#f5f6f4;--card:#fff;--ink:#17211c;--mut:#5d6b64;--line:#dde3df;--acc:#0f6b4f;--accink:#fff;--warn:#fff1cc;--warnink:#6b4a00;--bad:#b3261e}
+*{box-sizing:border-box}
+body{margin:0;padding:20px 16px 40px;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,"Segoe UI",Tahoma,sans-serif}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.wrap{max-width:1200px;margin:0 auto}
+h1{margin:0;font-size:26px}
+.sub{margin:4px 0 16px;color:var(--mut)}
+.drop{display:block;border:2px dashed var(--acc);border-radius:14px;background:var(--card);padding:28px 16px;text-align:center;cursor:pointer}
+.drop.over{filter:brightness(.95)}
+.drop b{display:block;font-size:18px;color:var(--acc)}
+.drop span{color:var(--mut);font-size:13px}
+.drop input{position:absolute;opacity:0;width:1px;height:1px}
+.drop:focus-within{outline:3px solid var(--acc)}
+.opts{display:flex;flex-wrap:wrap;gap:16px;margin:10px 0;font-size:14px;color:var(--mut)}
+select{font:inherit;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:2px 6px}
+.note{background:var(--warn);color:var(--warnink);border-radius:8px;padding:10px 12px;margin:10px 0}
+#jobs{list-style:none;padding:0;margin:10px 0}
+#jobs li{display:flex;gap:10px;justify-content:space-between;border-bottom:1px solid var(--line);padding:6px 2px;font-size:14px}
+#jobs .err{color:var(--bad)}
+</style>
+<div class="wrap">
+<h1>DocScan to Excel · <span dir="rtl" lang="ar">مسح المستندات</span></h1>
+<p class="sub">Scan a document, check the table, export to Excel. English and Arabic.</p>
+<label class="drop" id="drop"><b>Upload or photograph a document</b><span>JPG, PNG, WEBP or PDF · several files at once · drag and drop works</span><input type="file" id="file" accept="image/jpeg,image/png,image/webp,image/gif,application/pdf,.pdf" multiple></label>
+<div class="opts">
+<label><input type="checkbox" id="perpage"> Each PDF page is a separate document</label>
+<button type="button" id="stop" hidden>Stop after this file</button>
+</div>
+<div id="msg" class="note" role="status" hidden></div>
+<ul id="jobs"></ul>
+</div>
+
+<style>
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:18px 0 8px}
+.bar h2{margin:0 auto 0 0;font-size:18px}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:8px 14px;cursor:pointer}
+button.main{background:var(--acc);border-color:var(--acc);color:var(--accink);font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+.scroll{overflow:auto;max-height:65vh;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+table{border-collapse:collapse;font-size:13.5px;min-width:100%}
+th,td{border-bottom:1px solid var(--line);border-right:1px solid var(--line);padding:0;text-align:left}
+th{position:sticky;top:0;background:var(--card);padding:8px;white-space:nowrap;z-index:1}
+td input{border:0;background:transparent;color:inherit;font:inherit;padding:8px;width:100%;min-width:var(--w,120px)}
+td.gen{background:var(--warn);color:var(--warnink)}
+td.chk{padding:6px 8px;min-width:220px}
+td.chk.flag{color:var(--bad)}
+.empty{padding:28px;text-align:center;color:var(--mut)}
+.hint{font-size:13px;color:var(--mut)}
+#view{margin-top:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+#view img{width:100%;border:1px solid var(--line);border-radius:10px}
+#lines{max-height:70vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px}
+#lines button{display:block;width:100%;text-align:start;margin-bottom:4px;padding:4px 8px}
+</style>
+<div class="wrap">
+<div class="bar">
+<h2>Extracted information <span id="count" class="hint"></span></h2>
+<button type="button" class="main" id="xlsx" disabled>Export to Excel</button>
+<button type="button" id="copy" disabled>Copy for Excel</button>
+<button type="button" id="clear" disabled>Clear table</button>
+</div>
+<div class="scroll"><table id="tbl" hidden><thead></thead><tbody></tbody></table><div class="empty" id="empty">Scanned documents appear here. You can edit any cell before exporting.</div></div>
+<p class="hint">Free reading makes mistakes, especially with Arabic, photos and handwriting. Check every cell. Press View on a row, click a cell, then click a line of text to fill it.</p>
+<p class="hint">Yellow cells were calculated or filled from names you saved earlier. Your documents stay on this device and are not uploaded.</p>
+<div id="view" hidden><div><img id="pic" alt="Scanned document"></div><div id="lines"></div></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<script>
+(function(){
+"use strict";
+// key, heading, width in px, type (t = text, n = number)
+var COLS=[["file","File",150,"t"],["type","Document type",130,"t"],["name_en","Name (English)",220,"t"],["name_ar","Name (Arabic)",220,"t"],["party_en","Other party (English)",180,"t"],["party_ar","Other party (Arabic)",180,"t"],["doc_no","Document / Invoice No.",150,"t"],["id_no","ID / Iqama / CR No.",150,"t"],["vat_no","VAT No.",150,"t"],["date","Date",105,"t"],["due","Due / Expiry date",110,"t"],["description","Description",240,"t"],["subtotal","Amount before VAT",110,"n"],["vat","VAT",90,"n"],["total","Total",110,"n"],["currency","Currency",70,"t"],["payment","Payment method",110,"t"],["mobile","Mobile",120,"t"],["other","Other details",260,"t"]];
+var KEY="docscan.rows.v1";
+var $=function(id){return document.getElementById(id)};
+var rows=[];
+try{var saved=JSON.parse(localStorage.getItem(KEY)||"[]");if(Array.isArray(saved))rows=saved}catch(e){}
+var NKEY="docscan.names.v1",names={};
+try{names=JSON.parse(localStorage.getItem(NKEY)||"{}")||{}}catch(e){}
+var workers=null,stopped=false,queue=Promise.resolve(),pending=0,sources={},lastCell=null,current=null;
+
+function save(){try{localStorage.setItem(KEY,JSON.stringify(rows))}catch(e){}}
+function say(t){$("msg").textContent=t||"";$("msg").hidden=!t}
+
+function toNum(v){
+  if(v===null||v===undefined||v==="")return "";
+  var s=String(v).replace(/[٠-٩]/g,function(d){return "٠١٢٣٤٥٦٧٨٩".indexOf(d)}).replace(/٫/g,".").replace(/[,\s٬]/g,"");
+  return /^-?\d+(\.\d+)?$/.test(s)?Number(s):String(v);
+}
+function checks(r){
+  var out=[],a=toNum(r.subtotal),v=toNum(r.vat),t=toNum(r.total);
+  if(typeof a==="number"&&typeof v==="number"&&typeof t==="number"&&Math.abs(a+v-t)>0.05)out.push("Before VAT + VAT does not equal Total");
+  var vn=String(r.vat_no||"").replace(/\s/g,"");
+  if(vn&&(r.currency||"").toUpperCase()==="SAR"&&!/^3\d{13}3$/.test(vn))out.push("VAT No. is not a valid Saudi format");
+  if(!r.name_en||!r.name_ar)out.push("Name missing");
+  if(r.doc_no&&rows.some(function(o){return o!==r&&o.doc_no===r.doc_no&&String(o.total)===String(r.total)&&o.vat_no===r.vat_no}))out.push("Possible duplicate");
+  if(r.warning)out.push(r.warning);
+  return out.join("; ");
+}
+
+function render(){
+  var head=$("tbl").tHead,body=$("tbl").tBodies[0];
+  head.textContent="";body.textContent="";
+  var hr=head.insertRow();
+  COLS.map(function(c){return c[1]}).concat(["Check",""]).forEach(function(h){var th=document.createElement("th");th.textContent=h;hr.appendChild(th)});
+  var chkCells=[];
+  function refresh(){rows.forEach(function(r,i){var t=checks(r);chkCells[i].textContent=t||"OK";chkCells[i].className="chk"+(t?" flag":"")})}
+  rows.forEach(function(r,i){
+    var tr=body.insertRow();
+    COLS.forEach(function(c){
+      var td=tr.insertCell(),inp=document.createElement("input");
+      inp.value=r[c[0]]===undefined?"":r[c[0]];
+      inp.style.setProperty("--w",c[2]+"px");
+      inp.setAttribute("aria-label",c[1]+", row "+(i+1));
+      if(/_ar$/.test(c[0])){inp.dir="rtl";inp.lang="ar"}
+      var gen=(r.generated||[]).indexOf(c[0])>=0;
+      if(gen){td.className="gen";inp.title="Calculated or filled from saved names: please verify"}
+      inp.addEventListener("change",function(){
+        r[c[0]]=inp.value;
+        if(/^name_/.test(c[0]))learn(r);
+        if(r.generated)r.generated=r.generated.filter(function(k){return k!==c[0]});
+        td.className="";save();refresh();
+      });
+      inp.addEventListener("focus",function(){lastCell=inp});
+      td.appendChild(inp);
+    });
+    chkCells.push(tr.insertCell());
+    var del=document.createElement("button");del.type="button";del.textContent="✕";del.setAttribute("aria-label","Delete row "+(i+1));
+    del.onclick=function(){rows.splice(rows.indexOf(r),1);save();render()};
+    var act=tr.insertCell();act.style.whiteSpace="nowrap";
+    if(sources[r.file]){var v=document.createElement("button");v.type="button";v.textContent="View";v.onclick=function(){show(r.file)};act.appendChild(v)}
+    act.appendChild(del);
+  });
+  refresh();
+  var has=rows.length>0;
+  $("tbl").hidden=!has;$("empty").hidden=has;
+  $("xlsx").disabled=$("copy").disabled=$("clear").disabled=!has;
+  $("count").textContent=has?"("+rows.length+")":"";
+}
+
+/* ---------- reading (free, runs inside the browser) ---------- */
+function norm(s){
+  return String(s).normalize("NFKC").replace(/[‎‏‪-‮⁦-⁩ـ]/g,"")
+    .replace(/[٠-٩]/g,function(d){return "٠١٢٣٤٥٦٧٨٩".indexOf(d)}).replace(/[۰-۹]/g,function(d){return "۰۱۲۳۴۵۶۷۸۹".indexOf(d)})
+    .replace(/٫/g,".").replace(/٬/g,",").replace(/[ \t]+/g," ").trim();
+}
+function splitLines(t){return String(t).split(/\r?\n/).map(norm).filter(function(l){return l.length>1})}
+function loadImage(file){
+  return new Promise(function(res,rej){
+    var url=URL.createObjectURL(file),im=new Image();
+    im.onload=function(){URL.revokeObjectURL(url);res(im)};
+    im.onerror=function(){URL.revokeObjectURL(url);rej(new Error("This image format cannot be opened. Save it as JPG, PNG or PDF."))};
+    im.src=url;
+  });
+}
+// Scale to a size the reader likes. "hard" turns it black and white to remove shadows from phone photos.
+function prepare(img,w,h,hard){
+  var s=Math.min(3,Math.max(1800,Math.min(w,2600))/w),c=document.createElement("canvas");
+  c.width=Math.round(w*s);c.height=Math.round(h*s);
+  var x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
+  if(!hard)return c; // the reader does best with the untouched picture
+  var d=x.getImageData(0,0,c.width,c.height),p=d.data,W=c.width,H=c.height,g=new Uint8Array(W*H),i,y,px;
+  for(i=0;i<g.length;i++)g[i]=(p[i*4]*77+p[i*4+1]*150+p[i*4+2]*29)>>8;
+  if(hard){
+    var sum=new Float64Array((W+1)*(H+1));
+    for(y=0;y<H;y++){var row=0;for(px=0;px<W;px++){row+=g[y*W+px];sum[(y+1)*(W+1)+px+1]=sum[y*(W+1)+px+1]+row}}
+    var out=new Uint8Array(W*H),R=Math.round(W/36);
+    for(y=0;y<H;y++)for(px=0;px<W;px++){
+      var x0=Math.max(0,px-R),x1=Math.min(W,px+R+1),y0=Math.max(0,y-R),y1=Math.min(H,y+R+1);
+      var mean=(sum[y1*(W+1)+x1]-sum[y0*(W+1)+x1]-sum[y1*(W+1)+x0]+sum[y0*(W+1)+x0])/((x1-x0)*(y1-y0));
+      out[y*W+px]=g[y*W+px]<mean*0.85?0:255;
+    }
+    g=out;
+  }
+  for(i=0;i<g.length;i++)p[i*4]=p[i*4+1]=p[i*4+2]=g[i];
+  x.putImageData(d,0,0);return c;
+}
+// Text stored inside a digital PDF is exact, so use it when it is there.
+async function pdfText(page){
+  var items=(await page.getTextContent()).items.filter(function(i){return i.str.trim()}),lines=[];
+  items.sort(function(a,b){return b.transform[5]-a.transform[5]||a.transform[4]-b.transform[4]});
+  items.forEach(function(i){
+    var l=lines[lines.length-1];
+    if(l&&Math.abs(l.y-i.transform[5])<4)l.items.push(i);else lines.push({y:i.transform[5],items:[i]});
+  });
+  return lines.map(function(l){
+    l.items.sort(function(a,b){return a.transform[4]-b.transform[4]});
+    var ar=l.items.filter(function(i){return i.dir==="rtl"}).length>l.items.length/2;
+    if(ar)l.items.reverse();
+    return l.items.reduce(function(t,i,n,all){
+      if(!n)return i.str;
+      var p=all[n-1],gap=ar?p.transform[4]-(i.transform[4]+i.width):i.transform[4]-(p.transform[4]+p.width);
+      return t+(gap>Math.abs(i.transform[0])*0.18?" ":"")+i.str;
+    },"");
+  }).join("\n");
+}
+async function pagesOf(file){
+  if(!(file.type==="application/pdf"||/\.pdf$/i.test(file.name))){
+    var im=await loadImage(file);
+    return [{img:im,width:im.naturalWidth,height:im.naturalHeight,text:""}];
+  }
+  if(!window.pdfjsLib)throw new Error("The PDF reader did not load. Check the internet connection.");
+  var pdf=await window.pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise,out=[];
+  for(var n=1;n<=Math.min(pdf.numPages,40);n++){
+    var p=await pdf.getPage(n),base=p.getViewport({scale:1}),vp=p.getViewport({scale:Math.min(3,2000/base.width)});
+    var c=document.createElement("canvas");c.width=Math.round(vp.width);c.height=Math.round(vp.height);
+    await p.render({canvasContext:c.getContext("2d"),viewport:vp}).promise;
+    out.push({img:c,width:c.width,height:c.height,text:await pdfText(p)});
+  }
+  out.total=pdf.numPages;return out;
+}
+function getWorkers(){
+  if(!workers){
+    if(!window.Tesseract)return Promise.reject(new Error("The reader did not load. Check the internet connection."));
+    workers=Promise.all([window.Tesseract.createWorker("eng"),window.Tesseract.createWorker("ara")]);
+    workers.catch(function(){workers=null});
+  }
+  return workers;
+}
+async function ocr(page){
+  if(page.text.replace(/\s/g,"").length>40)return {en:splitLines(page.text),ar:splitLines(page.text),conf:100};
+  var w=await getWorkers(),best=[null,null],arabic=[];
+  // English keeps its best attempt. Arabic keeps the lines of every attempt, because either one can be the correct one.
+  // The shadow-removal pass only runs when a language is weak.
+  for(var hard=0;hard<2;hard++){
+    var c=prepare(page.img,page.width,page.height,hard);
+    for(var k=0;k<2;k++){
+      if(best[k]&&best[k].confidence>=75)continue;
+      var d=(await w[k].recognize(c)).data;
+      if(k===1)splitLines(d.text).forEach(function(l){if(arabic.indexOf(l)<0)arabic.push(l)});
+      if(!best[k]||d.confidence>best[k].confidence)best[k]=d;
+    }
+    if(best[0].confidence>=75&&best[1].confidence>=75)break;
+  }
+  return {en:splitLines(best[0].text),ar:arabic,conf:Math.max(best[0].confidence,best[1].confidence)};
+}
+
+/* ---------- picking the fields out of the text ---------- */
+var AR=/[؀-ۿ]/;
+function onlyEn(s){return String(s).replace(/[؀-ۿ]+/g," ").replace(/\s+/g," ").replace(/^[\s:|\-.,]+|[\s:|\-,]+$/g,"")}
+function onlyAr(s){return String(s).replace(/[^ء-ٟٱ-ۓ ]+/g," ").replace(/\s+/g," ").trim()}
+var MONTHS="jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
+function dateIn(l){
+  var m,y,mo,d;
+  if((m=l.match(/(\d{4})\s?[-\/.]\s?(\d{1,2})\s?[-\/.]\s?(\d{1,2})/))){y=m[1];mo=m[2];d=m[3]}
+  else if((m=l.match(/(\d{1,2})\s?[-\/.]\s?(\d{1,2})\s?[-\/.]\s?(\d{4})/))){d=m[1];mo=m[2];y=m[3]}
+  else if((m=l.match(/(\d{1,2})[ -](jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[ ,-]+(\d{4})/i))){d=m[1];mo=MONTHS.indexOf(m[2].toLowerCase())+1;y=m[3]}
+  else return "";
+  if(+mo>12||+d>31||!+mo||!+d)return "";
+  return y+"-"+("0"+mo).slice(-2)+"-"+("0"+d).slice(-2);
+}
+function moneyIn(l){
+  var all=[],re=/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/g,m;
+  while((m=re.exec(l))){if(/^\s?[%٪]/.test(l.slice(m.index+m[0].length))||/[%٪]\s?$/.test(l.slice(0,m.index)))continue;all.push(m[0])}
+  var dec=all.filter(function(v){return /\.\d{1,2}$/.test(v)}),use=dec.length?dec:all.filter(function(v){return v.replace(/,/g,"").length<10});
+  return use.length?Math.max.apply(null,use.map(function(v){return Number(v.replace(/,/g,""))})):"";
+}
+function amount(lines,label,not){
+  for(var i=lines.length-1;i>=0;i--){
+    if(label.test(lines[i])&&!(not&&not.test(lines[i]))){var v=moneyIn(lines[i]);if(v!=="")return v}
+  }
+  return "";
+}
+function first(lines,re,clean){
+  for(var i=0;i<lines.length;i++){var m=lines[i].match(re);if(m){var v=clean?clean(m[1]):m[1].trim();if(v&&v.length>1)return v}}
+  return "";
+}
+var TYPES=[["Simplified tax invoice",/simplified tax invoice|فاتورة ضريبية مبسطة/i],["VAT certificate",/(vat|tax) registration certificate|شهادة تسجيل/i],["Tax invoice",/tax invoice|فاتورة ضريبية/i],["Quotation",/quotation|price offer|عرض سعر/i],["Purchase order",/purchase order|أمر شراء/i],["Delivery note",/delivery note|سند تسليم|إذن تسليم/i],["Receipt voucher",/receipt voucher|سند قبض/i],["Payment voucher",/payment voucher|سند صرف/i],["Commercial registration",/commercial regist|شهادة السجل/i],["Iqama",/resident identity|هوية مقيم/i],["National ID",/national id|الهوية الوطنية/i],["Passport",/passport|جواز سفر/i],["Invoice",/invoice|فاتورة/i],["Receipt",/receipt|إيصال/i]];
+function extract(en,ar){
+  var all=en.concat(ar),text=all.join("\n"),r={generated:[]},i,m;
+  COLS.forEach(function(c){r[c[0]]=""});
+  for(i=0;i<TYPES.length;i++)if(TYPES[i][1].test(text)){r.type=TYPES[i][0];break}
+  var digits=text.replace(/(\d) (?=\d{2,})/g,"$1");
+  var vats=(digits.match(/(?<!\d)3\d{13}3(?!\d)/g)||[]).filter(function(v,i,a){return a.indexOf(v)===i});
+  r.vat_no=vats[0]||"";
+  r.id_no=first(all,/(?:c\.?\s?r\.?\s*(?:no|number|#)|commercial reg\w*|iqama|\bid\b|السجل التجاري|س\.ت|الهوية|الإقامة)\D{0,20}(\d{10})(?!\d)/i)||((text.match(/(?<![\d+])[1247]\d{9}(?!\d)/)||[""])[0]);
+  m=text.match(/(?<!\d)(?:\+?966[\s-]?|0)5\d(?:[\s-]?\d){7}(?!\d)/);r.mobile=m?m[0]:"";
+  var due=/due|expiry|expires?|valid (?:until|till)|الاستحقاق|الانتهاء|صالح/i;
+  all.forEach(function(l){var d=dateIn(l);if(d&&due.test(l)&&!r.due)r.due=d});
+  all.forEach(function(l){var d=dateIn(l);if(d&&!r.date&&!due.test(l)&&/date|تاريخ/i.test(l))r.date=d});
+  all.forEach(function(l){var d=dateIn(l);if(d&&!r.date&&!due.test(l))r.date=d});
+  var hasNo=function(v){return /\d/.test(v||"")?v.trim():""};
+  r.doc_no=first(all,/(?:invoice|receipt|voucher|quotation|quote|order|bill|document|passport|\bpo\b|\binv\b)\s*(?:no\b\.?|number|#|ref\b\.?)\s*[:#.\-]*\s*([A-Z0-9][A-Z0-9\-\/]{1,25})/i,hasNo)
+    ||first(all,/(?:رقم (?:الفاتورة|السند|العرض|الطلب|المستند)|الرقم المتسلسل)\s*[:#.\-]*\s*([A-Za-z0-9][A-Za-z0-9\-\/]*)/,hasNo);
+  var NOT_TOT=/sub ?total|before|excl|taxable|قبل|الفرعي|غير شامل|الخاضع/i;
+  r.total=amount(all,/grand total|total (?:amount )?(?:due|incl|with)|amount (?:due|payable)|net (?:amount|total|payable)|الإجمالي شامل|الاجمالي شامل|المبلغ المستحق|الصافي/i,NOT_TOT);
+  if(r.total==="")r.total=amount(all,/\btotal\b|\bamount\b|الإجمالي|الاجمالي|المجموع|المبلغ/i,/sub ?total|before|excl|taxable|vat|tax\b|قبل|الفرعي|الضريبة/i);
+  r.subtotal=amount(all,/sub ?total|total (?:before|excl)|taxable|before (?:vat|tax)|excluding (?:vat|tax)|المجموع الفرعي|قبل الضريبة|غير شامل|الخاضع/i);
+  r.vat=amount(all,/\bvat\b|value added|ضريبة القيمة المضافة|مبلغ الضريبة|مجموع الضريبة/i,/\bno\b|number|\breg|invoice|رقم|الرقم|فاتورة|incl|شامل|excl|before|قبل|sub ?total|taxable|الخاضع|grand|3\d{13}3/i);
+  function calc(k,v){r[k]=Math.round(v*100)/100;r.generated.push(k)}
+  var T=r.total,S=r.subtotal,V=r.vat;
+  if(T===""&&S!==""&&V!=="")calc("total",S+V);
+  else if(S===""&&T!==""&&V!=="")calc("subtotal",T-V);
+  else if(V===""&&T!==""&&S!==""&&T>=S)calc("vat",T-S);
+  if(/\bSAR\b|ريال|ر\.س|S\.R\b/i.test(text))r.currency="SAR";else if((m=text.match(/\b(USD|AED|EUR|PKR)\b/)))r.currency=m[1];
+  if(/\bcash\b|نقد/i.test(text))r.payment="Cash";else if(/transfer|تحويل/i.test(text))r.payment="Bank transfer";
+  var PEN=/(?:customer|bill(?:ed)? to|buyer|client|received from|paid to)(?: name)?\s*[:\-|]+\s*(.+)/i;
+  var PAR=/(?:اسم العميل|العميل|المشتري|استلمنا من|اصرفوا إلى)\s*[:\-|]*\s*(.+)/;
+  r.party_en=first(en,PEN,onlyEn);r.party_ar=first(ar,PAR,onlyAr);
+  var isParty=function(l){return PEN.test(l)||PAR.test(l)};
+  var seller=en.filter(function(l){return !isParty(l)}),sellerAr=ar.filter(function(l){return !isParty(l)});
+  r.name_en=first(seller,/^(?:full |company |trade |seller |vendor |supplier )?(?:name|seller|vendor|supplier)\s*[:\-|]+\s*(.+)/i,onlyEn)
+    ||first(seller,/^(.*\b(?:est\.?|establishment|company|co\.|trading|contracting|llc|ltd|limited|factory|group|services)(?![a-z]).*)$/i,onlyEn);
+  r.name_ar=first(sellerAr,/(?:الاسم التجاري|اسم المنشأة|اسم المورد|البائع|الاسم)\s*[:\-|]+\s*(.+)/,onlyAr)
+    ||first(sellerAr,/((?:مؤسسة|شركة|مصنع) .+)/,onlyAr);
+  var other=[];
+  if((m=text.match(/SA\d{2}(?: ?[A-Z0-9]{4}){5}/)))other.push("IBAN: "+m[0]);
+  if(vats[1])other.push("Second VAT No.: "+vats[1]);
+  r.other=other.join(" | ");
+  return r;
+}
+/* names you corrected are remembered in this browser */
+function key(s){return String(s||"").toLowerCase().replace(/\s+/g," ").trim()}
+function learn(r){
+  if(!r.name_en||!r.name_ar)return;
+  var pair=[r.name_en,r.name_ar];
+  if(r.vat_no)names["v:"+r.vat_no]=pair;
+  names["e:"+key(r.name_en)]=pair;names["a:"+key(r.name_ar)]=pair;
+  try{localStorage.setItem(NKEY,JSON.stringify(names))}catch(e){}
+}
+function recall(r){
+  var p=(r.vat_no&&names["v:"+r.vat_no])||(r.name_en&&names["e:"+key(r.name_en)])||(r.name_ar&&names["a:"+key(r.name_ar)]);
+  if(!p)return;
+  [["name_en",p[0]],["name_ar",p[1]]].forEach(function(x){if(r[x[0]]!==x[1]){r[x[0]]=x[1];r.generated.push(x[0])}});
+}
+function show(name){
+  var src=sources[name];if(!src)return;
+  $("view").hidden=false;$("pic").src=src.url;
+  var box=$("lines");box.textContent="";
+  src.lines.forEach(function(l){
+    var b=document.createElement("button");b.type="button";b.textContent=l;b.dir="auto";
+    b.onmousedown=function(e){e.preventDefault()};
+    b.onclick=function(){
+      if(!lastCell||!lastCell.isConnected){say("Click a table cell first, then click a line.");return}
+      var sel=String(window.getSelection()).trim();
+      lastCell.value=sel&&l.indexOf(sel)>=0?sel:l;lastCell.dispatchEvent(new Event("change"));
+    };
+    box.appendChild(b);
+  });
+  $("view").scrollIntoView({behavior:"smooth"});
+}
+async function process(file,li){
+  var b=li.lastChild;
+  try{
+    if(stopped){b.textContent="Stopped";return}
+    b.textContent="Opening";
+    var pages=await pagesOf(file),split=$("perpage").checked&&pages.length>1;
+    var groups=split?pages.map(function(p){return [p]}):[pages];
+    for(var g=0;g<groups.length;g++){
+      var en=[],ar=[],low=false;
+      for(var n=0;n<groups[g].length;n++){
+        b.textContent="Reading page "+(split?g+1:n+1)+" of "+pages.length+"… the first one takes longer";
+        var got=await ocr(groups[g][n]);en=en.concat(got.en);ar=ar.concat(got.ar);if(got.conf<60)low=true;
+      }
+      var name=file.name+(split?" p"+(g+1):""),k=2,base=name;
+      while(sources[name]||rows.some(function(o){return o.file===name}))name=base+" ("+(k++)+")";
+      var r=extract(en,ar);r.file=name;recall(r);
+      var lines=en.concat(ar.filter(function(l){return AR.test(l)&&en.indexOf(l)<0}));
+      r.text=lines.join("\n");
+      r.warning=low?"Poor quality: check carefully or retake the photo":"";
+      var pg=groups[g][0];
+      sources[name]={url:prepare(pg.img,pg.width,pg.height,0).toDataURL("image/jpeg",0.7),lines:lines};
+      rows.push(r);save();render();
+    }
+    b.textContent="Done. Please check the row.";
+  }catch(e){b.className="err";b.textContent=(e&&e.message)||"Reading failed. Try again."}
+}
+function add(files){
+  if(!files.length)return;
+  say("");stopped=false;
+  Array.from(files).forEach(function(f){
+    var li=document.createElement("li"),a=document.createElement("span"),b=document.createElement("span");
+    a.textContent=f.name;b.textContent="Waiting";li.append(a,b);$("jobs").appendChild(li);
+    pending++;$("stop").hidden=false;
+    queue=queue.then(async function(){await process(f,li);if(--pending===0)$("stop").hidden=true});
+  });
+}
+$("file").addEventListener("change",function(){add(this.files);this.value=""});
+$("stop").onclick=function(){stopped=true};
+["dragover","dragleave","drop"].forEach(function(t){$("drop").addEventListener(t,function(e){e.preventDefault();this.classList.toggle("over",t==="dragover");if(t==="drop")add(e.dataTransfer.files)})});
+
+/* ---------- export ---------- */
+async function workbook(){
+  var wb=new window.ExcelJS.Workbook();
+  function sheet(name,heads,widths,data){
+    var ws=wb.addWorksheet(name,{views:[{state:"frozen",ySplit:1}]});
+    ws.columns=heads.map(function(h,i){return {header:h,width:widths[i]}});
+    data.forEach(function(d){ws.addRow(d)});
+    var h=ws.getRow(1);
+    h.eachCell(function(c){c.font={bold:true,color:{argb:"FFFFFFFF"}};c.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FF0F6B4F"}};c.alignment={vertical:"middle",wrapText:true}});
+    h.height=30;
+    ws.autoFilter={from:{row:1,column:1},to:{row:1,column:heads.length}};
+    return ws;
+  }
+  var heads=COLS.map(function(c){return c[1]}).concat(["Names to verify","Check"]);
+  var widths=COLS.map(function(c){return Math.round(c[2]/6.5)}).concat([22,40]);
+  var ws=sheet("Documents",heads,widths,rows.map(function(r){
+    return COLS.map(function(c){var v=c[3]==="n"?toNum(r[c[0]]):r[c[0]];return v===""||v===undefined?null:v})
+      .concat([(r.generated||[]).map(function(k){var c=COLS.find(function(c){return c[0]===k});return c?c[1]:k}).join(", "),checks(r)||"OK"]);
+  }));
+  COLS.forEach(function(c,i){
+    var col=ws.getColumn(i+1);
+    col.eachCell({includeEmpty:false},function(cell,n){
+      if(n===1)return;
+      if(c[3]==="n")cell.numFmt="#,##0.00";else cell.numFmt="@";
+      if(/_ar$/.test(c[0]))cell.alignment={horizontal:"right",readingOrder:"rtl"};
+    });
+  });
+  var text=rows.filter(function(r){return r.text}).map(function(r){return [r.file,String(r.text).slice(0,32000)]});
+  if(text.length){var ts=sheet("Full text",["File","Text read"],[28,100],text);ts.getColumn(2).alignment={wrapText:true,vertical:"top"}}
+  return wb.xlsx.writeBuffer();
+}
+$("xlsx").onclick=async function(){
+  if(!window.ExcelJS){say("The Excel builder did not load. Use Copy for Excel instead.");return}
+  try{
+    var buf=await workbook(),url=URL.createObjectURL(new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
+    var a=document.createElement("a");a.href=url;a.download="DocScan "+new Date().toISOString().slice(0,10)+".xlsx";
+    document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url)},5000);
+    say("Excel file downloaded.");
+  }catch(e){say("Could not build the file. Use Copy for Excel instead.")}
+};
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+$("copy").onclick=function(){
+  var table=[COLS.map(function(c){return c[1]}).concat(["Check"])].concat(rows.map(function(r){
+    return COLS.map(function(c){return String(r[c[0]]===undefined?"":r[c[0]]).replace(/[\t\r\n]+/g," ")}).concat([checks(r)||"OK"]);
+  }));
+  var tsv=table.map(function(l){return l.map(function(v,i){return /^[=+@]/.test(v)||(/^-/.test(v)&&!(COLS[i]&&COLS[i][3]==="n"))?"'"+v:v}).join("\t")}).join("\n");
+  var html="<table>"+table.map(function(l,n){return "<tr>"+l.map(function(v,i){var text=n&&!(COLS[i]&&COLS[i][3]==="n");return "<td"+(text?" style=\"mso-number-format:'\\@'\"":"")+">"+esc(v)+"</td>"}).join("")+"</tr>"}).join("")+"</table>";
+  var done=false;
+  function onCopy(e){e.clipboardData.setData("text/plain",tsv);e.clipboardData.setData("text/html",html);e.preventDefault();done=true}
+  document.addEventListener("copy",onCopy);
+  try{document.execCommand("copy")}catch(e){}
+  document.removeEventListener("copy",onCopy);
+  var ok="Copied. Open Excel, click cell A1 and paste.";
+  if(done){say(ok);return}
+  navigator.clipboard.writeText(tsv).then(function(){say(ok)},function(){say("Copy was blocked by the browser.")});
+};
+var armed=0;
+$("clear").onclick=function(){
+  var btn=this;
+  if(!armed){btn.textContent="Press again to clear";armed=setTimeout(function(){armed=0;btn.textContent="Clear table"},4000);return}
+  clearTimeout(armed);armed=0;btn.textContent="Clear table";
+  rows=[];sources={};$("view").hidden=true;save();$("jobs").textContent="";say("");render();
+};
+
+render();
+})();
+</script>
+</body>
+</html>
